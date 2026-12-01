@@ -21,14 +21,14 @@ A partir da raiz do repositório, gere um SDF e inicie-o com o [SITL no Windows]
 
 ```powershell
 python python/tarefas/2027/gerar_cenario.py m1 --alvo direita --saida resultados/m1.sdf
-python python/tarefas/2027/gerar_cenario.py m2 --barreiras 0 --saida resultados/mundo_m2.sdf
+python python/tarefas/2027/gerar_cenario.py m2 --barreiras 5 --semente 2027 --saida resultados/mundo_m2.sdf
 pixi run --manifest-path "$env:USERPROFILE/gz-s500/pixi.toml" python gazebo/windows/iniciar_sitl.py --mundo resultados/m1.sdf --gui --controle
 ```
 
 Encerre a sessão com `--parar` antes de trocar de cenário. O controle gráfico do guia inicia voo a 2 m. A M2 continua exigindo que o operador monitore o teto de 3 m durante o ensaio.
 
 - **M1** inclui duas mangueiras a 1,7 m, esfera selecionável com `--alvo`, três bases de pouso e um gancho dinâmico acoplado ao S500 com uma junta destacável. Use o tópico de soltura somente na sessão de simulação. As posições e os comprimentos das mangueiras são parâmetros de treino.
-- **M2** inclui as zonas coloridas da Figura 3 com letras e fronteiras brancas no piso e uma base azul com eixos X e Y no ponto (1, 9). Sem barreiras por padrão, aceita até quatro painéis em posições de treino. Se houver painéis, o primeiro exibe um gabarito configurável com `--gabarito A=40,B=-20,C=40,D=20,E=-20`. O cálculo de rota recebe uma transcrição manual. A leitura por imagem e o desvio de barreiras seguem em aberto.
+- **M2** inclui as zonas coloridas da Figura 3, fronteiras brancas no piso e uma base azul com eixos X e Y no ponto (1, 9). O ensaio usa o painel com gabarito na fronteira S–C e quatro barreiras sorteadas sobre as fronteiras entre zonas. Os painéis têm 3 m de altura por 2 m de largura. O gabarito de treino pode ser configurado no gerador com `--gabarito A=40,B=-20,C=40,D=20,E=-20`.
 
 ### Soltar o gancho no Gazebo
 
@@ -39,22 +39,27 @@ $env:GZ_PARTITION = 's500_voo_local'
 gz topic -t /s500/gancho/soltar -m gz.msgs.Empty -p ''
 ```
 
-### Voo simulado da M2 sem barreiras
+### Voo autônomo da M2
 
-O terminal mostra as oito rotas, numeradas de 1 a 8. Escolha uma delas para decolar ou digite 0 para cancelar. O script decola a 2 m, confere as zonas pela odometria do Gazebo, pousa em G e confirma o desarmamento. Antes do teste, encerre outras sessões do S500 que estejam usando as portas UDP 9002 ou 14550.
+O ensaio executa o Nível 1 com declaração da rota antes da decolagem. A rota R7 passa pela fronteira S–C. Sem `-Rota`, escolha uma das oito rotas pelo terminal ou digite 0 para cancelar. O script decola a 2 m, usa sensores laterais para contornar barreiras, confere a sequência de zonas pela odometria do Gazebo, pousa em G e confirma o desarmamento. Antes do teste, encerre outras sessões do S500 nas portas UDP 9002 e 14550 e TCP 5761.
 
 ```powershell
-$manifesto = "$env:USERPROFILE/gz-s500/pixi.toml"
-pixi run --manifest-path $manifesto --frozen python -B -u python/tarefas/2027/testar_m2_gazebo.py
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File gazebo/windows/iniciar.ps1 -M2 -Rota R7 -Semente 2027
 ```
 
-O comando abre o Gazebo com vista de cima e o painel Pygame, que mostra a câmera, os sensores e a telemetria ao vivo. A grade tem quadrados de 1 m e marcas numeradas a cada 3 m. O painel lê a porta TCP 5761, enquanto a rota usa UDP 14550.
+O comando abre o Gazebo com vista de cima e o painel Pygame, com câmera, telemetria, TF-Luna e os três ultrassons ao vivo. A grade tem quadrados de 1 m e marcas numeradas a cada 3 m. O painel recebe telemetria do ArduCopter em TCP `127.0.0.1:5761`, enquanto a rota usa UDP `127.0.0.1:14550`. A semente permite repetir o cenário. Sem `-Semente`, o script sorteia e registra uma semente nova.
 
 Cada tentativa tem uma pasta em `resultados/m2-voos/` com o SDF, as malhas do piso, os logs dos processos e `m2_rN_voo.jsonl` quando o voo chega à conexão MAVLink. O evento `concluido` registra a rota escolhida, o percurso observado, a maior altura do centro do drone acima do piso, a posição de pouso e a duração em tempo real.
 
-Use `--so-preparar` para verificar o SDF e listar as rotas sem iniciar o simulador. Use `--sem-janela` para ensaiar sem interface gráfica e `--rota R2` para escolher antecipadamente uma rota.
+Para controlar o ensaio pelo Python, use o ambiente Pixi do S500. `--so-preparar` valida o SDF, `--sem-janela` executa sem interface gráfica, `--barreiras 0` prepara a arena livre e `--rota R7` escolhe a rota antecipadamente.
+
+```powershell
+pixi run --no-install --locked --manifest-path "$env:USERPROFILE/gz-s500/pixi.toml" python -B -u python/tarefas/2027/testar_m2_gazebo.py --so-preparar
+```
 
 ### Calcular e registrar a rota M2
+
+Para estudar o Nível 2, transcreva o gabarito e use o cálculo de pontuação e a exportação do TXT. O voo autônomo usa uma rota declarada pelo operador.
 
 ```powershell
 python python/tarefas/2027/m2_rotas.py --gabarito A=40,B=-20,C=40,D=20,E=-20 --saida resultados/m2.txt

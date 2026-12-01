@@ -1,9 +1,23 @@
 """Painel Pygame para os sensores do S500 no Gazebo e a telemetria do SITL."""
+import argparse
 import math
 import threading
 import time
 
 import pygame
+
+
+ULTRASSONS = (("frente", "Frente"), ("esquerda", "Esq."), ("direita", "Dir."))
+
+
+def mostrar_ultrassom(distancia):
+    if distancia is None:
+        return "—"
+    if distancia == -math.inf or math.isnan(distancia):
+        return "Muito perto"
+    if distancia == math.inf:
+        return "Sem eco"
+    return f"{distancia:.2f} m"
 
 
 class PainelSensores:
@@ -58,6 +72,11 @@ class PainelSensores:
                    20, 54, self.rotulo, self.ROTULO)
 
         self.texto("Câmera de bordo", 20, 90, self.rotulo, self.TEXTO)
+        ultrassons = gazebo.get("ultrassons")
+        if ultrassons:
+            valores = "   ".join(f"{rotulo} {mostrar_ultrassom(ultrassons.get(nome))}"
+                                 for nome, rotulo in ULTRASSONS)
+            self.texto(f"Ultrassom   {valores}", 186, 90, self.valor, self.ROTULO)
         tela_camera = pygame.Rect(20, 116, 680, 334)
         pygame.draw.rect(self.tela, self.CARTAO, tela_camera, border_radius=8)
         if imagem is not None and len(imagem.data) == imagem.width * imagem.height * 3:
@@ -90,6 +109,11 @@ class PainelSensores:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--escutar-telemetria-local", action="store_true",
+                        help="Recebe o ArduCopter em TCP 127.0.0.1:5761")
+    args = parser.parse_args()
+
     from google.protobuf.json_format import MessageToDict
     from gz.msgs10.fluid_pressure_pb2 import FluidPressure
     from gz.msgs10.image_pb2 import Image
@@ -116,6 +140,7 @@ def main():
         ("imu", "imu", IMU), ("gps", "gps", NavSat),
         ("bussola", "bussola", Magnetometer), ("barometro", "barometro", FluidPressure),
         ("tf_luna", "infravermelho/scan", LaserScan), ("camera", "camera", Image),
+        *((nome, f"ultrassom/{nome}", LaserScan) for nome, _ in ULTRASSONS),
     ):
         if not node.subscribe(tipo, f"/s500/{topico}", lambda msg, nome=nome: receber(nome, msg)):
             raise RuntimeError(f"Falha ao assinar /s500/{topico}")
@@ -126,9 +151,11 @@ def main():
     proxima_tentativa = 0
     pediu_telemetria = False
     try:
+        if args.escutar_telemetria_local:
+            sitl = mavutil.mavlink_connection("tcpin:127.0.0.1:5761", source_system=254)
         while True:
             agora = time.monotonic()
-            if sitl is None and agora >= proxima_tentativa:
+            if not args.escutar_telemetria_local and sitl is None and agora >= proxima_tentativa:
                 try:
                     sitl = mavutil.mavlink_connection("tcp:127.0.0.1:5761", source_system=254, retries=0)
                 except OSError:
@@ -146,6 +173,8 @@ def main():
                         pediu_telemetria = True
                     dados_sitl = {tipo: sitl.messages[tipo].to_dict() for tipo in tipos if tipo in sitl.messages}
                 except OSError:
+                    if args.escutar_telemetria_local:
+                        raise
                     sitl.close()
                     sitl = None
                     pediu_telemetria = False
@@ -154,7 +183,16 @@ def main():
             with trava:
                 quadro = leituras.copy()
             imagem = quadro.pop("camera", None)
+            ultrassons = {}
+            for nome, _ in ULTRASSONS:
+                mensagem = quadro.pop(nome, None)
+                if mensagem is not None:
+                    distancias = mensagem.ranges
+                    ultrassons[nome] = (math.nan if any(map(math.isnan, distancias))
+                                        else min(distancias, default=None))
             gazebo = {nome: MessageToDict(msg, preserving_proto_field_name=True) for nome, msg in quadro.items()}
+            if ultrassons:
+                gazebo["ultrassons"] = ultrassons
             if "tf_luna" in quadro:
                 gazebo["tf_luna"]["distancia_valida_m"] = distancia_valida(quadro["tf_luna"])
             if not painel.atualizar(gazebo, dados_sitl, imagem):

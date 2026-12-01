@@ -69,6 +69,8 @@ def main():
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--controle", action="store_true", help="Abrir joystick gráfico de teclado; decola a 2 m")
     parser.add_argument("--painel-sensores", action="store_true", help="Abrir painel Pygame de leitura")
+    parser.add_argument("--telemetria-local", action="store_true",
+                        help="Faz o painel escutar em loopback e desativa as seriais TCP sem uso")
     parser.add_argument("--conectar", action="store_true", help="Usar os processos já iniciados")
     parser.add_argument("--parar", action="store_true", help="Encerrar somente os processos registrados desta sessão")
     parser.add_argument("--runtime", type=Path, default=Path.home() / "gz-s500")
@@ -169,6 +171,10 @@ def main():
         iniciar("ponte", [sys.executable, str(RAIZ / "python/comunicacao/ponte_gazebo_json.py")])
         pasta_sitl = pasta / "sitl-manual" if args.manual else pasta
         pasta_sitl.mkdir(exist_ok=True)
+        seriais = ["--serial1", "tcp:1"]
+        if args.telemetria_local:
+            destino = "tcpclient:127.0.0.1:5761" if args.painel_sensores else "none:1"
+            seriais = ["--serial1", destino, "--serial2", "none:2"]
         iniciar(
             "sitl",
             [
@@ -179,8 +185,7 @@ def main():
                 "--home", "-5.36,-49.12,100,0",
                 "--defaults", str(PASTA_SCRIPT / "s500_sitl.parm"),
                 "--serial0", "udpclient:127.0.0.1:14550",
-                "--serial1", "tcp:1",
-            ],
+            ] + seriais,
             cwd=pasta_sitl,
         )
 
@@ -209,7 +214,10 @@ def main():
             registrar.append("--painel")
         iniciar("registro", registrar)
     elif args.painel_sensores:
-        iniciar("painel", [sys.executable, "-B", "-u", str(RAIZ / "python/controle/painel_sensores.py")])
+        painel = [sys.executable, "-B", "-u", str(RAIZ / "python/controle/painel_sensores.py")]
+        if args.telemetria_local:
+            painel.append("--escutar-telemetria-local")
+        iniciar("painel", painel)
 
     if args.manual:
         iniciar("controle", [sys.executable, "-B", "-u", str(RAIZ / "python/controle/joystick_manual.py")])

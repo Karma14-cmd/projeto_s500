@@ -1,11 +1,17 @@
 """Gera cenários de treino M1 e M2 a partir do S500 do repositório."""
 import argparse
 from itertools import pairwise
+import json
 import math
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
+from m2_barreiras import (
+    ALCANCE_ULTRASSOM, ALTURA_PAINEL, ALTURA_SIMBOLOS, ESPESSURA_PAINEL,
+    FREQUENCIA_ULTRASSOM, LARGURA_PAINEL, QUANTIDADE_PADRAO, SEMENTE_DEMONSTRACAO,
+    SENSORES_ULTRASSOM, descrever, paineis, sortear_semente,
+)
 from m2_rotas import DECOLAGEM, GABARITO_TREINO, LADO_ARENA, PONTOS_ZONAS, ZONAS, ler_gabarito
 
 RAIZ = Path(__file__).resolve().parents[3]
@@ -156,21 +162,33 @@ def montar_m1(mundo, drone, alvo):
         elemento(junta, campo, valor)
 
 
-def desenhar_gabarito(link, valores):
+def desenhar_gabarito(link, valores, face):
+    """Desenha o gabarito na face do painel voltada para S.
+
+    ``face`` é +1 quando a face local +X olha para S e -1 quando é a -X.
+    Os símbolos ficam a 2,0 m do piso, dentro da faixa de 1,5 m a 2,5 m do
+    § 5.6.4.3, distribuídos na horizontal (a largura do painel é 2 m).
+    """
+    x_disco = face * (ESPESSURA_PAINEL / 2 + .002)
+    x_traco = face * (ESPESSURA_PAINEL / 2 + .008)
+    # z local: o modelo do painel tem origem a 1,5 m do piso.
+    z = ALTURA_SIMBOLOS - ALTURA_PAINEL / 2
     for i, (letra, valor) in enumerate(sorted(valores.items())):
-        y = -.65 + i * .325
-        z = .45 if i % 2 == 0 else .73
-        forma(link, f"disco_{letra}", f"-.052 {y} {z} 0 {math.pi / 2} 0", "cylinder",
+        # u cresce para a direita de quem olha a face: local Y = face * u.
+        u = (i - 2) * .34
+        y = face * u
+        forma(link, f"disco_{letra}", f"{x_disco} {y} {z} 0 {math.pi / 2} 0", "cylinder",
               {"radius": .10, "length": .004}, BRANCO)
-        vertices = poligono({40: 4, 20: 5, -20: 24}[valor], .076)
-        for j, ((y1, z1), (y2, z2)) in enumerate(pairwise(vertices + vertices[:1])):
-            traco(link, f"forma_{letra}_{j}", (-.058, y + y1, z + z1), (-.058, y + y2, z + z2),
-                  largura=.006, plano="yz")
+        vertices = poligono({40: 4, 20: 5, -20: 24}[valor], .095)
+        for j, ((u1, v1), (u2, v2)) in enumerate(pairwise(vertices + vertices[:1])):
+            traco(link, f"forma_{letra}_{j}", (x_traco, face * (u + u1), z + v1),
+                  (x_traco, face * (u + u2), z + v2), largura=.007, plano="yz")
         for ramo, pontos in enumerate(LETRAS[letra]):
-            for j, ((y1, z1), (y2, z2)) in enumerate(pairwise(pontos)):
+            for j, ((u1, v1), (u2, v2)) in enumerate(pairwise(pontos)):
                 traco(link, f"letra_{letra}_{ramo}_{j}",
-                      (-.061, y + .028 * y1, z + .036 * z1),
-                      (-.061, y + .028 * y2, z + .036 * z2), largura=.007, plano="yz")
+                      (x_traco, face * (u + .045 * u1), z + .075 * v1),
+                      (x_traco, face * (u + .045 * u2), z + .075 * v2),
+                      largura=.008, plano="yz")
 
 
 def glifo_no_piso(link, nome, glifo, x, y, escala, *, cor=BRANCO):
@@ -214,8 +232,57 @@ def malha_da_zona(arquivo, vertices, ponto_interno):
     arquivo.write_text("\n".join(linhas) + "\n", encoding="ascii")
 
 
-def montar_m2(mundo, drone, valores, quantidade, pasta_malhas):
+def desenhar_paineis(mundo, valores, quantidade, semente):
+    """Painéis de 3 × 2 m: gabarito na S–C e os demais sorteados por semente."""
+    for i, painel in enumerate(paineis(semente, quantidade)):
+        x, y = painel.centro
+        link = modelo(mundo, f"barreira_{i + 1}", f"{x} {y} {ALTURA_PAINEL / 2} 0 0 {painel.yaw}",
+                      estatico=True)
+        forma(link, "painel", "0 0 0 0 0 0", "box",
+              {"size": f"{ESPESSURA_PAINEL} {LARGURA_PAINEL} {ALTURA_PAINEL}"}, CINZA, colisao=True)
+        if painel.gabarito:
+            desenhar_gabarito(link, valores, painel.face)
+
+
+def adicionar_ultrassons(drone):
+    """Sensores ultrassônicos simulados (HC-SR04, Tabela 1) no modelo dinâmico.
+
+    O SDF de referência do S500 fica intacto: os sensores entram só na cópia
+    dinâmica que o gerador grava no mundo da M2. O TF-Luna continua exclusivo
+    para altura, apontado para o solo.
+    """
+    base = drone.find("link[@name='base_link']")
+    base.append(ET.Comment(" Ultrassons HC-SR04 simulados: obstáculos; TF-Luna segue só na altura "))
+    for nome, x, y, yaw in SENSORES_ULTRASSOM:
+        sensor = ET.SubElement(base, "sensor", name=f"ultrassom_{nome}", type="gpu_lidar")
+        elemento(sensor, "pose", f"{x} {y} .04 0 0 {yaw}")
+        elemento(sensor, "always_on", "true")
+        elemento(sensor, "update_rate", str(FREQUENCIA_ULTRASSOM))
+        elemento(sensor, "visualize", "false")
+        elemento(sensor, "topic", f"/s500/ultrassom/{nome}")
+        lidar = ET.SubElement(sensor, "lidar")
+        scan = ET.SubElement(lidar, "scan")
+        # Cone estreito de ultrassom, aproximado por três raios.
+        horizontal = ET.SubElement(scan, "horizontal")
+        elemento(horizontal, "samples", "3")
+        elemento(horizontal, "resolution", "1")
+        elemento(horizontal, "min_angle", "-0.13")
+        elemento(horizontal, "max_angle", "0.13")
+        vertical = ET.SubElement(scan, "vertical")
+        elemento(vertical, "samples", "3")
+        elemento(vertical, "resolution", "1")
+        elemento(vertical, "min_angle", "-0.0175")
+        elemento(vertical, "max_angle", "0.0175")
+        alcance = ET.SubElement(lidar, "range")
+        elemento(alcance, "min", str(ALCANCE_ULTRASSOM[0]))
+        elemento(alcance, "max", str(ALCANCE_ULTRASSOM[1]))
+        elemento(alcance, "resolution", "0.01")
+        elemento(ET.SubElement(lidar, "noise"), "type", "none")
+
+
+def montar_m2(mundo, drone, valores, quantidade, pasta_malhas, semente=SEMENTE_DEMONSTRACAO):
     mundo.set("name", "mundo_m2" if quantidade else "mundo_m2_sem_barreiras")
+    adicionar_ultrassons(drone)
     inicio_x, inicio_y = DECOLAGEM
     drone.find("pose").text = f"{inicio_x} {inicio_y} .31 0 0 0"
     base(mundo, "decolagem_s", inicio_x, inicio_y)
@@ -253,15 +320,7 @@ def montar_m2(mundo, drone, valores, quantidade, pasta_malhas):
                 traco(link, f"fronteira_{i}", (x1, y1, .012), (x2, y2, .012), largura=.075, cor=BRANCO, espessura=.012)
                 segmentos.add(trecho)
 
-    fronteiras = (((5, 8), (5, 10)), ((7, 11.5), (10.5, 14)),
-                   ((10.5, 14), (13.5, 11.5)), ((14, 6.5), (18, 5)))
-    for i, ((x1, y1), (x2, y2)) in enumerate(fronteiras[:quantidade]):
-        x, y = (x1 + x2) / 2, (y1 + y2) / 2
-        angulo = math.atan2(y2 - y1, x2 - x1) - math.pi / 2
-        link = modelo(mundo, f"barreira_{i + 1}", f"{x} {y} 1.5 0 0 {angulo}", estatico=True)
-        forma(link, "painel", "0 0 0 0 0 0", "box", {"size": ".10 2 3"}, CINZA, colisao=True)
-        if i == 0:
-            desenhar_gabarito(link, valores)
+    desenhar_paineis(mundo, valores, quantidade, semente)
 
 
 def main():
@@ -270,15 +329,32 @@ def main():
     parser.add_argument("--saida", type=Path, required=True)
     parser.add_argument("--alvo", choices=("esquerda", "direita"), default="direita")
     parser.add_argument("--gabarito", type=ler_gabarito, default=GABARITO_TREINO)
-    parser.add_argument("--barreiras", type=int, choices=range(5), default=0)
+    parser.add_argument("--barreiras", type=int, choices=range(QUANTIDADE_PADRAO + 1),
+                        default=QUANTIDADE_PADRAO,
+                        help="Total de painéis: 0 desativa; 1 é só o gabarito na S–C")
+    parser.add_argument("--semente", type=int,
+                        help="Semente do sorteio; sem ela, sorteia uma por sessão e registra")
     args = parser.parse_args()
+
+    semente = args.semente
+    if args.missao == "m2" and semente is None:
+        semente = sortear_semente()
+        print(f"Semente sorteada para esta sessão: {semente}", flush=True)
 
     sdf, mundo, drone = montar_mundo()
     if args.missao == "m1":
         montar_m1(mundo, drone, args.alvo)
     else:
         pasta_malhas = args.saida.with_name(f"{args.saida.stem}_piso")
-        montar_m2(mundo, drone, args.gabarito, args.barreiras, pasta_malhas)
+        montar_m2(mundo, drone, args.gabarito, args.barreiras, pasta_malhas, semente)
+        resumo = args.saida.with_suffix(".json")
+        resumo.write_text(json.dumps({
+            "semente": semente,
+            "barreiras": args.barreiras,
+            "gabarito": args.gabarito,
+            "paineis": [descrever(item) for item in paineis(semente, args.barreiras)],
+        }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"Painéis registrados em {resumo.resolve()}", flush=True)
 
     args.saida.parent.mkdir(parents=True, exist_ok=True)
     ET.indent(sdf, space="  ")
