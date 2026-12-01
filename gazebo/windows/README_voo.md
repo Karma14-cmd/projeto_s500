@@ -48,6 +48,24 @@ pixi run --manifest-path "%USERPROFILE%\gz-s500\pixi.toml" python gazebo/windows
 Esse comando encerra somente processos registrados da sessão. Não use durante
 o voo se quiser preservar um pouso normal: ele interrompe também a física.
 
+### Atalhos PowerShell (pilotagem manual com pouso de emergência, ensaio e gravação)
+
+Na raiz do repositório, `gazebo/windows/iniciar.ps1` encapsula os modos completos com registro automático em `resultados/voo/`:
+
+```powershell
+# Pilotagem manual com teclado/gamepad, painel de sensores ao vivo, armar (Enter), decolar (T) e pouso de emergência (P)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File gazebo/windows/iniciar.ps1 -Manual
+
+# Ensaio automatizado de bancada + avaliação automática dos 6 sensores (.resumo.json)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File gazebo/windows/iniciar.ps1 -Ensaio
+
+# Demonstração com painel ao vivo aguardando Enter (para gravação no OBS ou gravar.ps1)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File gazebo/windows/iniciar.ps1 -Demonstracao
+
+# Encerrar sessão aberta pelo iniciar.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File gazebo/windows/iniciar.ps1 -Parar
+```
+
 ## Arquitetura e limites
 
 `gerar_mundo_voo.py` cria uma cópia dinâmica do S500 com origem no centro do
