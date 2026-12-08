@@ -1,0 +1,42 @@
+# Roda os testes offline do S500 (sem Gazebo nem SITL) a cada push no main e em PRs.
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"  # mesma versão do Pixi e do Dockerfile
+
+      - name: Compilar todos os scripts
+        run: python -m compileall -q gazebo/windows python
+
+      # Mesma suíte do Dockerfile: só biblioteca padrão.
+      - name: Cenários, desvio e pontuação da M2
+        run: python python/tarefas/testes/test_missoes_2027.py
+
+      - name: Plano de voo SITL
+        run: python python/tarefas/testes/sitl/tests/test_plan.py
+
+      # Versões dentro das faixas do gazebo/windows/pixi.toml.
+      - name: Instalar dependências do ensaio
+        run: pip install "pymavlink>=2.4.50,<3" "pygame>=2.6.1,<3"
+
+      - name: Ensaio automatizado e registro de sensores
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: python python/tarefas/testes/teste_ensaio.py
