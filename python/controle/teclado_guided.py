@@ -2,6 +2,10 @@ from pymavlink import mavutil
 import curses
 import time
 import threading
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from comunicacao.mavlink import registrar_pouso_ao_sair
 
 # ==========================================
 # CONFIGURAÇÕES
@@ -29,6 +33,17 @@ print("==========================================")
 print("\nConectando ao ArduPilot...")
 
 veiculo = mavutil.mavlink_connection(CONEXAO)
+
+
+def parar_threads():
+    """Para as threads de comando antes do pouso de segurança."""
+    global controle_ativo
+    controle_ativo = False
+    time.sleep(1.1)  # a thread de altitude sai do recv_match (timeout de 1 s)
+
+
+# Qualquer saída com o S500 armado (erro, Ctrl+C, terminal pequeno no curses) comanda LAND.
+registrar_pouso_ao_sair(veiculo, antes=parar_threads)
 
 print("Aguardando heartbeat...")
 

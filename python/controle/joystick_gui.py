@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from comunicacao.mavlink import conectar_e_decolar, heartbeat, aguardar
+from comunicacao.mavlink import conectar_e_decolar, heartbeat, aguardar, registrar_pouso_ao_sair
 
 # ============================================================
 # CONFIGURAÇÕES
@@ -63,6 +63,8 @@ def aproximar(valor, alvo, velocidade, dt):
 # ============================================================
 
 veiculo = conectar_e_decolar(CONEXAO, ALTURA_DECOLAGEM)
+# A partir daqui o S500 está no ar: qualquer saída (erro, Ctrl+C) comanda LAND.
+registrar_pouso_ao_sair(veiculo)
 
 # Leitura direta do sensor, somente quando conectado ao cenário Gazebo de voo.
 distancia_ir = None
@@ -600,18 +602,15 @@ enviar_velocidade()
 time.sleep(0.5)
 
 
+pygame.quit()
+
 if pousando:
     print('Mudando para LAND...', flush=True)
     veiculo.set_mode_apm('LAND')
-    try:
-        aguardar(veiculo, 'pouso e desarmamento automático',
-                 lambda msg: msg.get_type() == 'HEARTBEAT' and not veiculo.motors_armed(), 90)
-        print('Pouso e desarmamento confirmados.', flush=True)
-    finally:
-        veiculo.close()
-        pygame.quit()
-
-pygame.quit()
+    aguardar(veiculo, 'pouso e desarmamento automático',
+             lambda msg: msg.get_type() == 'HEARTBEAT' and not veiculo.motors_armed(), 90)
+    print('Pouso e desarmamento confirmados.', flush=True)
+# A conexão é fechada pelo pouso de segurança registrado após a decolagem.
 
 
 print("\n==========================================")
