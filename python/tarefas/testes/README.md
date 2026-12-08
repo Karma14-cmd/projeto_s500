@@ -27,4 +27,8 @@ python python/tarefas/testes/test_missoes_2027.py
 python python/tarefas/testes/sitl/tests/test_plan.py
 ```
 
+## Integração contínua
+
+O workflow [`Testes`](../../../.github/workflows/testes.yml) roda no GitHub a cada push no `main` e em todo pull request: compila os scripts e executa `test_missoes_2027.py`, `sitl/tests/test_plan.py` e `teste_ensaio.py`. Os testes que dependem do Gazebo, como `teste_ponte_gazebo.py`, continuam sendo executados no ambiente Pixi.
+
 O ensaio dos seis sensores e o voo integrado usam o ambiente Pixi do [guia do Gazebo](../../../gazebo/windows/README_voo.md). O teste da ponte e da câmera usa os bindings Gazebo desse mesmo ambiente.
