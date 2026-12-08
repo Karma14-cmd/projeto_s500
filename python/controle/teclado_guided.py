@@ -13,6 +13,9 @@ ALTURA_DECOLAGEM = 2.0
 
 VELOCIDADE = 1.0       # m/s
 VELOCIDADE_YAW = 0.8   # rad/s
+# curses não informa quando a tecla é solta: o movimento dura SEGURAR_TECLA_S
+# após o último evento, o que cobre o atraso inicial do auto-repeat.
+SEGURAR_TECLA_S = 0.6
 
 controle_ativo = True
 altitude_atual = 0.0
@@ -240,18 +243,27 @@ def controle_teclado(tela):
     tela.nodelay(True)
     tela.keypad(True)
 
+    teclas_movimento = {ord(c) for c in "wWsSaAdD"} | {
+        curses.KEY_UP, curses.KEY_DOWN, curses.KEY_LEFT, curses.KEY_RIGHT}
+    ultimo_movimento = 0.0
+
     while controle_ativo:
 
         tecla = tela.getch()
+        agora = time.monotonic()
 
         # ----------------------------------
-        # PARAR MOVIMENTO
+        # PARAR MOVIMENTO: nova tecla substitui a anterior; sem teclas, para
         # ----------------------------------
 
-        vx = 0
-        vy = 0
-        vz = 0
-        yaw_rate = 0
+        if tecla != -1 or agora - ultimo_movimento > SEGURAR_TECLA_S:
+            vx = 0
+            vy = 0
+            vz = 0
+            yaw_rate = 0
+
+        if tecla in teclas_movimento:
+            ultimo_movimento = agora
 
         # ----------------------------------
         # FRENTE
