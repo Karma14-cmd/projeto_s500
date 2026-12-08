@@ -159,7 +159,10 @@ def processar(frame, espelhar=True, *, ao_perder=resetar_trava):
                 _hist_cos.pop(0)
 
             ang_suave_rad = float(np.arctan2(np.mean(_hist_sen), np.mean(_hist_cos)))
-            _ultimo_angulo = ( float(np.degrees(ang_suave_rad)) + 360.0 ) % 360.0
+            angulo_tela = float(np.degrees(ang_suave_rad))
+            # O ângulo informado é o do mostrador real (horário a partir da direita,
+            # eixos da imagem); na tela espelhada da webcam ele seria 180° - θ.
+            _ultimo_angulo = ((180.0 - angulo_tela) if espelhar else angulo_tela) % 360.0
 
             # Calcula a ponta suavizada da agulha para o desenho não tremer
             comp_agulha = int(r * 0.72)

@@ -39,7 +39,22 @@ vy = 0.0
 vz = 0.0
 yaw = 0.0
 
-teclas = set()
+# curses não informa quando a tecla é solta: cada tecla vale por SEGURAR_TECLA_S
+# após o último evento. Segurada, o auto-repeat do teclado a mantém ativa.
+teclas = {}
+SEGURAR_TECLA_S = 0.6
+OPOSTAS = {"w": "s", "s": "w", "a": "d", "d": "a",
+           "up": "down", "down": "up", "left": "right", "right": "left"}
+
+
+def pressionar(nome):
+    teclas.pop(OPOSTAS[nome], None)
+    teclas[nome] = time.monotonic()
+
+
+def ativa(nome):
+    instante = teclas.get(nome)
+    return instante is not None and time.monotonic() - instante <= SEGURAR_TECLA_S
 
 
 # ============================================================
@@ -242,11 +257,11 @@ def atualizar_joystick():
     # FRENTE / TRÁS
     # --------------------------------------------
 
-    if "w" in teclas:
+    if ativa("w"):
 
         alvo_vx = MAX_VX
 
-    elif "s" in teclas:
+    elif ativa("s"):
 
         alvo_vx = -MAX_VX
 
@@ -254,11 +269,11 @@ def atualizar_joystick():
     # ESQUERDA / DIREITA
     # --------------------------------------------
 
-    if "a" in teclas:
+    if ativa("a"):
 
         alvo_vy = -MAX_VY
 
-    elif "d" in teclas:
+    elif ativa("d"):
 
         alvo_vy = MAX_VY
 
@@ -266,11 +281,11 @@ def atualizar_joystick():
     # SUBIR / DESCER
     # --------------------------------------------
 
-    if "up" in teclas:
+    if ativa("up"):
 
         alvo_vz = -MAX_VZ
 
-    elif "down" in teclas:
+    elif ativa("down"):
 
         alvo_vz = MAX_VZ
 
@@ -278,11 +293,11 @@ def atualizar_joystick():
     # YAW
     # --------------------------------------------
 
-    if "left" in teclas:
+    if ativa("left"):
 
         alvo_yaw = -MAX_YAW
 
-    elif "right" in teclas:
+    elif ativa("right"):
 
         alvo_yaw = MAX_YAW
 
@@ -383,35 +398,35 @@ def teclado(tela):
 
         if tecla == ord("w") or tecla == ord("W"):
 
-            teclas.add("w")
+            pressionar("w")
 
         elif tecla == ord("s") or tecla == ord("S"):
 
-            teclas.add("s")
+            pressionar("s")
 
         elif tecla == ord("a") or tecla == ord("A"):
 
-            teclas.add("a")
+            pressionar("a")
 
         elif tecla == ord("d") or tecla == ord("D"):
 
-            teclas.add("d")
+            pressionar("d")
 
         elif tecla == curses.KEY_UP:
 
-            teclas.add("up")
+            pressionar("up")
 
         elif tecla == curses.KEY_DOWN:
 
-            teclas.add("down")
+            pressionar("down")
 
         elif tecla == curses.KEY_LEFT:
 
-            teclas.add("left")
+            pressionar("left")
 
         elif tecla == curses.KEY_RIGHT:
 
-            teclas.add("right")
+            pressionar("right")
 
         # -----------------------------------------
         # PARAR
