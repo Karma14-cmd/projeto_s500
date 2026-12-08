@@ -10,7 +10,7 @@ from pygame._sdl2 import controller
 from pymavlink import mavutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from comunicacao.mavlink import aguardar, conectar_e_decolar, heartbeat
+from comunicacao.mavlink import aguardar, conectar_e_decolar, heartbeat, ler_parametro, pousar_e_fechar
 
 MAV = mavutil.mavlink
 ALTURA_DECOLAGEM = 2.0
@@ -23,6 +23,8 @@ FPS = 50
 PARADO = (0.0, 0.0, 0.0, 0.0)
 DESCIDA_POUSO = 0.35
 DESCIDA_EMERGENCIA = 0.60
+# Alterados só durante a pilotagem manual; restaurados ao sair.
+PARAMETROS_MANUAIS = ("DISARM_DELAY", "ARMING_RUDDER")
 
 
 def aproximar(valor, alvo, velocidade, dt):
@@ -105,6 +107,16 @@ def configurar_parametro(veiculo, nome, valor):
         and msg.param_value == valor,
         prazo=6,
     )
+
+
+def restaurar_parametros(veiculo, originais):
+    for nome, valor in originais.items():
+        try:
+            configurar_parametro(veiculo, nome, valor)
+            print(f"{nome} restaurado para {valor:g}.", flush=True)
+        except Exception as erro:
+            print(f"Aviso: não foi possível restaurar {nome}={valor:g}: {erro}",
+                  file=sys.stderr, flush=True)
 
 
 def enviar_armamento(veiculo, armar):
@@ -437,8 +449,8 @@ def executar_ensaio(aguardar_enter):
         )
         print("Pouso e desarmamento confirmados.", flush=True)
     finally:
-        veiculo.close()
         pygame.quit()
+        pousar_e_fechar(veiculo)
     return 0
 
 
@@ -453,13 +465,16 @@ def main():
 
     print("Aguardando o ArduCopter SITL em 127.0.0.1:14550...", flush=True)
     veiculo = mavutil.mavlink_connection("udpin:127.0.0.1:14550", source_system=255)
+    originais = {}
     try:
         if veiculo.wait_heartbeat(timeout=45) is None:
             raise RuntimeError("Sem resposta do SITL em 127.0.0.1:14550.")
         if veiculo.motors_armed():
             raise RuntimeError("Inicie o modo manual com o SITL desarmado.")
-        configurar_parametro(veiculo, "DISARM_DELAY", 0)
-        configurar_parametro(veiculo, "ARMING_RUDDER", 0)
+        # Guardados antes de alterar, para não deixar o SITL sem desarme automático.
+        for nome in PARAMETROS_MANUAIS:
+            originais[nome] = ler_parametro(veiculo, nome)
+            configurar_parametro(veiculo, nome, 0)
         preparar_guided(veiculo)
         veiculo.mav.command_long_send(
             veiculo.target_system,
@@ -477,8 +492,8 @@ def main():
         print("Modo manual pronto em GUIDED. Desarme pelo painel após o pouso.", flush=True)
         pilotar(veiculo)
     finally:
-        veiculo.close()
         pygame.quit()
+        pousar_e_fechar(veiculo, depois=lambda: restaurar_parametros(veiculo, originais))
     return 0
 
 

@@ -1,6 +1,10 @@
 
 from pymavlink import mavutil
 import time
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from comunicacao.mavlink import registrar_pouso_ao_sair
 
 print("===================================")
 print("     MISSÃO AUTÔNOMA - S500")
@@ -10,6 +14,9 @@ print("===================================")
 veiculo = mavutil.mavlink_connection(
     "udp:127.0.0.1:14550"
 )
+
+# Qualquer saída com o S500 armado (erro, Ctrl+C) comanda LAND.
+registrar_pouso_ao_sair(veiculo)
 print("\nAguardando heartbeat...")
 veiculo.wait_heartbeat()
 
@@ -143,6 +150,7 @@ veiculo.mav.command_long_send(
     veiculo.target_system,
     veiculo.target_component,
     mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,
+    0,
     0,
     0,
     0,
